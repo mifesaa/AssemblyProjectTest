@@ -1,0 +1,19 @@
+--cpu=Cortex-M4.fp.sp
+".\objects\main.o"
+".\objects\initrecord.o"
+".\objects\processattendance.o"
+".\objects\calcleave.o"
+".\objects\calcovertime.o"
+".\objects\processallowance.o"
+".\objects\computetax.o"
+".\objects\netsalary.o"
+".\objects\sortbynetsalary.o"
+".\objects\deptsummary.o"
+".\objects\computebonus.o"
+".\objects\uartpayslip.o"
+".\objects\startup_armcm4.o"
+".\objects\system_armcm4.o"
+--strict --scatter ".\RTE\Device\ARMCM4\ARMCM4_ac6.sct"
+--summary_stderr --info summarysizes --map --load_addr_map_info --xref --callgraph --symbols
+--info sizes --info totals --info unused --info veneers
+--list ".\Listings\PayRollSystem.map" -o .\Objects\PayRollSystem.axf
