@@ -1,270 +1,268 @@
         THUMB
+        PRESERVE8
 
 ;========================================================
-; Module 11 — UART Pay-Slip Generator
-; Prints for each employee:
-;   ID, Net Salary, Tax, Allowance, Bonus, Final Pay
-; UART routine:
-;   - Write to UART_DR
-;   - Wait for TX ready (TXFF=0)
+; Module 11 — PaySlip via ITM (shows in Debug (printf) Viewer)
+; Prints: ID, Net, Tax, Allow, Bonus, FinalPay
+; FinalPay = Net + Bonus (also stored in record at OFF_FINAL = 64)
 ;========================================================
 
-        AREA    MODULE11_CODE, CODE, READONLY
-        EXPORT  UART0_Init
-        EXPORT  generatePayslips
-
-;--------------------------
-; Employee record layout
-;--------------------------
+;---------------------------
+; Employee record layout (must match your project)
+;---------------------------
 EMP_BASE_ADDR       EQU 0x20000000
 EMP_STRUCT_SIZE     EQU 68
 EMP_COUNT           EQU 5
 
-EMP_ID_OFF          EQU 0
-EMP_TOT_ALLOW_OFF   EQU 48
-EMP_TAX_OFF         EQU 52
-EMP_NETSAL_OFF      EQU 56
-EMP_BONUS_OFF       EQU 60
+OFF_ID              EQU 0
+OFF_ALLOW           EQU 48
+OFF_TAX             EQU 52
+OFF_NETSAL          EQU 56
+OFF_BONUS           EQU 60
+OFF_FINAL           EQU 64
 
-;--------------------------
-; UART0 registers (PL011-style)
-;--------------------------
-UART0_BASE          EQU 0x4000C000
-UART0_DR            EQU (UART0_BASE + 0x000)
-UART0_FR            EQU (UART0_BASE + 0x018)
-UARTFR_TXFF         EQU (1<<5)         ; TX FIFO Full
-
-; Optional init regs (if your sim needs init)
-UART0_IBRD          EQU (UART0_BASE + 0x024)
-UART0_FBRD          EQU (UART0_BASE + 0x028)
-UART0_LCRH          EQU (UART0_BASE + 0x02C)
-UART0_CTL           EQU (UART0_BASE + 0x030)
+;---------------------------
+; ITM / Core Debug registers
+;---------------------------
+ITM_STIM0           EQU 0xE0000000
+ITM_TCR             EQU 0xE0000E80
+ITM_TER             EQU 0xE0000E00
+DEMCR               EQU 0xE000EDFC
+ITM_LAR             EQU 0xE0000FB0
 
 ;========================================================
-; UART0_Init (optional but safe)
-; 8N1, enable UART + TX (basic)
+; CODE
 ;========================================================
-UART0_Init
-        PUSH    {r0-r2, lr}
+        AREA UART_CODE, CODE, READONLY
 
-        ; Disable UART
-        LDR     r0, =UART0_CTL
-        MOVS    r1, #0
-        STR     r1, [r0]
+        EXPORT  ITM_Init
+        EXPORT  Enable_ITM
+        EXPORT  UART_SendByte
+        EXPORT  UART_SendString
+        EXPORT  UART_NewLine
+        EXPORT  UART_SendNumber
+        EXPORT  PrintPaySlipAll
 
-        ; Set baud divisors (dummy values for sim; ok for UART window)
-        LDR     r0, =UART0_IBRD
-        MOVS    r1, #8
-        STR     r1, [r0]
-
-        LDR     r0, =UART0_FBRD
-        MOVS    r1, #44
-        STR     r1, [r0]
-
-        ; 8-bit, FIFO enable (WLEN=3 at bits 5:6)
-        LDR     r0, =UART0_LCRH
-        MOVS    r1, #(1<<4)            ; FEN
-        ORR     r1, r1, #(3<<5)        ; WLEN=8
-        STR     r1, [r0]
-
-        ; Enable UART, TXE
-        LDR     r0, =UART0_CTL
-        MOVS    r1, #(1<<0)            ; UARTEN
-        ORR     r1, r1, #(1<<8)        ; TXE
-        STR     r1, [r0]
-
-        POP     {r0-r2, pc}
-
-
-;========================================================
-; PutCharUART: sends char in r0 (low byte)
-;========================================================
-PutCharUART
-        PUSH    {r1-r2, lr}
-WaitTX
-        LDR     r1, =UART0_FR
-        LDR     r2, [r1]
-        TST     r2, #UARTFR_TXFF
-        BNE     WaitTX
-
-        LDR     r1, =UART0_DR
-        STRB    r0, [r1]
-        POP     {r1-r2, pc}
-
-;========================================================
-; PutStringUART: r0 = pointer to null-terminated string
-;========================================================
-PutStringUART
-        PUSH    {r1-r2, lr}
-StrLoop
-        LDRB    r1, [r0]
-        CMP     r1, #0
-        BEQ     StrDone
-        MOV     r2, r0
-        MOV     r0, r1
-        BL      PutCharUART
-        MOV     r0, r2
-        ADDS    r0, r0, #1
-        B       StrLoop
-StrDone
-        POP     {r1-r2, pc}
-
-;========================================================
-; PutCRLF
-;========================================================
-PutCRLF
+;--------------------------------------------------------
+; ITM_Init / Enable_ITM
+;--------------------------------------------------------
+ITM_Init
+Enable_ITM
         PUSH    {lr}
-        MOVS    r0, #13        ; '\r'
-        BL      PutCharUART
-        MOVS    r0, #10        ; '\n'
-        BL      PutCharUART
+
+        ; Enable trace in DEMCR (TRCENA bit 24)
+        LDR     r0, =DEMCR
+        LDR     r1, [r0]
+        ORR     r1, r1, #(1 << 24)
+        STR     r1, [r0]
+
+        ; Unlock ITM
+        LDR     r0, =ITM_LAR
+        LDR     r1, =0xC5ACCE55
+        STR     r1, [r0]
+
+        ; Enable ITM
+        LDR     r0, =ITM_TCR
+        LDR     r1, =0x0001000D
+        STR     r1, [r0]
+
+        ; Enable stimulus port 0
+        LDR     r0, =ITM_TER
+        MOVS    r1, #1
+        STR     r1, [r0]
+
         POP     {pc}
 
-;========================================================
-; PrintU32Dec: prints unsigned int in r0 as decimal ASCII
-; Uses buffer, builds digits reverse, then prints forward
-;========================================================
-        AREA    MODULE11_DATA, DATA, READWRITE
-DecBuf
-        SPACE   12             ; enough for 32-bit decimal + null
+;--------------------------------------------------------
+; UART_SendByte (ITM port0)
+; r0 = byte/char
+;--------------------------------------------------------
+UART_SendByte
+        PUSH    {r1, r2, lr}
 
-        AREA    MODULE11_CODE, CODE, READONLY
+        ; if ITM not enabled, exit
+        LDR     r1, =ITM_TCR
+        LDR     r2, [r1]
+        TST     r2, #1
+        BEQ     usb_exit
 
-PrintU32Dec
+        LDR     r1, =ITM_STIM0
+        STRB    r0, [r1]
+
+usb_exit
+        POP     {r1, r2, pc}
+
+;--------------------------------------------------------
+; UART_SendString
+; r0 = address of null-terminated string
+;--------------------------------------------------------
+UART_SendString
+        PUSH    {r1, r2, lr}
+        MOV     r1, r0              ; r1 = ptr
+
+StrLoop
+        LDRB    r0, [r1]
+        CMP     r0, #0
+        BEQ     StrDone
+        BL      UART_SendByte
+        ADDS    r1, r1, #1
+        B       StrLoop
+
+StrDone
+        POP     {r1, r2, pc}
+
+;--------------------------------------------------------
+; UART_NewLine  (CRLF)
+;--------------------------------------------------------
+UART_NewLine
+        PUSH    {lr}
+        MOVS    r0, #13
+        BL      UART_SendByte
+        MOVS    r0, #10
+        BL      UART_SendByte
+        POP     {pc}
+
+;--------------------------------------------------------
+; UART_SendNumber (unsigned 32-bit decimal)
+; r0 = number
+;--------------------------------------------------------
+UART_SendNumber
         PUSH    {r1-r7, lr}
 
-        ; r0 = value
-        LDR     r6, =DecBuf
-        ADDS    r6, r6, #11     ; write from end
-        MOVS    r1, #0
-        STRB    r1, [r6]        ; null-terminate
-        SUBS    r6, r6, #1
+        MOV     r1, r0              ; working copy
+        LDR     r2, =DivTable
+        MOVS    r7, #0              ; printed_any flag
 
-        CMP     r0, #0
-        BNE     DecLoop
+DigitLoop
+        LDR     r3, [r2], #4
+        CMP     r3, #0
+        BEQ     NumDone
 
-        ; print "0"
-        MOVS    r2, #'0'
-        STRB    r2, [r6]
-        MOV     r0, r6
-        BL      PutStringUART
-        B       DecDone
+        MOVS    r4, #0              ; digit counter
 
-DecLoop
-        ; q = n / 10, r = n - q*10
-        MOVS    r1, #10
-        UDIV    r2, r0, r1      ; q in r2
-        MUL     r3, r2, r1      ; q*10
-        SUBS    r4, r0, r3      ; r in r4 (0..9)
-        ADDS    r4, r4, #'0'
-        STRB    r4, [r6]
+CountLoop
+        CMP     r1, r3
+        BLT     WriteDigit
+        SUBS    r1, r1, r3
+        ADDS    r4, r4, #1
+        B       CountLoop
 
-        MOV     r0, r2          ; n = q
-        SUBS    r6, r6, #1
-        CMP     r0, #0
-        BNE     DecLoop
+WriteDigit
+        CMP     r7, #0
+        BNE     PrintIt
 
-        ADDS    r6, r6, #1      ; point to first digit
-        MOV     r0, r6
-        BL      PutStringUART
+        ; skip leading zeros
+        CMP     r4, #0
+        BEQ     DigitLoop
+        MOVS    r7, #1
 
-DecDone
+PrintIt
+        ADDS    r0, r4, #'0'
+        BL      UART_SendByte
+        B       DigitLoop
+
+NumDone
+        CMP     r7, #0
+        BNE     ExitNum
+        MOVS    r0, #'0'
+        BL      UART_SendByte
+
+ExitNum
         POP     {r1-r7, pc}
 
+DivTable
+        DCD     1000000000
+        DCD     100000000
+        DCD     10000000
+        DCD     1000000
+        DCD     100000
+        DCD     10000
+        DCD     1000
+        DCD     100
+        DCD     10
+        DCD     1
+        DCD     0
 
-;========================================================
-; GeneratePayslips
-;========================================================
-generatePayslips
-        PUSH    {r4-r11, lr}
-
-        ; init UART (safe)
-        BL      UART0_Init
-
-        ; Header
-        LDR     r0, =Hdr
-        BL      PutStringUART
-        BL      PutCRLF
+;--------------------------------------------------------
+; PrintPaySlipAll
+; FinalPay = Net + Bonus (store at OFF_FINAL)
+;--------------------------------------------------------
+PrintPaySlipAll
+        PUSH    {r4-r8, lr}
 
         LDR     r4, =EMP_BASE_ADDR
-        MOVS    r5, #EMP_COUNT
+        MOVS    r5, #0
 
 EmpLoop
-        ; "---- Payslip ----"
-        LDR     r0, =Sep
-        BL      PutStringUART
-        BL      PutCRLF
+        CMP     r5, #EMP_COUNT
+        BGE     Done
 
-        ; ID
-        LDR     r0, =LblID
-        BL      PutStringUART
-        LDR     r0, [r4, #EMP_ID_OFF]
-        BL      PrintU32Dec
-        BL      PutCRLF
+        ; Employee ID
+        LDR     r0, =str_ID
+        BL      UART_SendString
+        LDR     r0, [r4, #OFF_ID]
+        BL      UART_SendNumber
+        BL      UART_NewLine
 
         ; Net Salary
-        LDR     r0, =LblNet
-        BL      PutStringUART
-        LDR     r0, [r4, #EMP_NETSAL_OFF]
-        BL      PrintU32Dec
-        BL      PutCRLF
+        LDR     r0, =str_Net
+        BL      UART_SendString
+        LDR     r0, [r4, #OFF_NETSAL]
+        BL      UART_SendNumber
+        BL      UART_NewLine
 
         ; Tax
-        LDR     r0, =LblTax
-        BL      PutStringUART
-        LDR     r0, [r4, #EMP_TAX_OFF]
-        BL      PrintU32Dec
-        BL      PutCRLF
+        LDR     r0, =str_Tax
+        BL      UART_SendString
+        LDR     r0, [r4, #OFF_TAX]
+        BL      UART_SendNumber
+        BL      UART_NewLine
 
         ; Allowance
-        LDR     r0, =LblAll
-        BL      PutStringUART
-        LDR     r0, [r4, #EMP_TOT_ALLOW_OFF]
-        BL      PrintU32Dec
-        BL      PutCRLF
+        LDR     r0, =str_Allow
+        BL      UART_SendString
+        LDR     r0, [r4, #OFF_ALLOW]
+        BL      UART_SendNumber
+        BL      UART_NewLine
 
         ; Bonus
-        LDR     r0, =LblBon
-        BL      PutStringUART
-        LDR     r0, [r4, #EMP_BONUS_OFF]
-        BL      PrintU32Dec
-        BL      PutCRLF
+        LDR     r0, =str_Bonus
+        BL      UART_SendString
+        LDR     r0, [r4, #OFF_BONUS]
+        BL      UART_SendNumber
+        BL      UART_NewLine
 
         ; Final Pay = Net + Bonus
-        LDR     r0, =LblFinal
-        BL      PutStringUART
-        LDR     r1, [r4, #EMP_NETSAL_OFF]
-        LDR     r2, [r4, #EMP_BONUS_OFF]
-        ADDS    r0, r1, r2
-        BL      PrintU32Dec
-        BL      PutCRLF
+        LDR     r6, [r4, #OFF_NETSAL]
+        LDR     r7, [r4, #OFF_BONUS]
+        ADDS    r8, r6, r7
+        STR     r8, [r4, #OFF_FINAL]
 
-        ; blank line
-        BL      PutCRLF
+        LDR     r0, =str_Final
+        BL      UART_SendString
+        MOV     r0, r8
+        BL      UART_SendNumber
+        BL      UART_NewLine
+        BL      UART_NewLine
 
-        ; next employee
+        ; next record
         ADD     r4, r4, #EMP_STRUCT_SIZE
-        SUBS    r5, r5, #1
-        BNE     EmpLoop
+        ADDS    r5, r5, #1
+        B       EmpLoop
 
-        ; Footer
-        LDR     r0, =Ftr
-        BL      PutStringUART
-        BL      PutCRLF
+Done
+        POP     {r4-r8, pc}
 
-        POP     {r4-r11, pc}
+;========================================================
+; STRINGS
+;========================================================
+        AREA UART_STR, DATA, READONLY
 
-;--------------------------
-; Strings
-;--------------------------
-Hdr     DCB "=== PayrollSys-32 UART Pay-Slip Output ===",0
-Sep     DCB "------------------------------",0
-LblID   DCB "Employee ID: ",0
-LblNet  DCB "Net Salary : ",0
-LblTax  DCB "Tax        : ",0
-LblAll  DCB "Allowance  : ",0
-LblBon  DCB "Bonus      : ",0
-LblFinal DCB "Final Pay  : ",0
-Ftr     DCB "=== End of Report ===",0
+str_ID      DCB "Employee ID: ",0
+str_Net     DCB "Net Salary: ",0
+str_Tax     DCB "Tax: ",0
+str_Allow   DCB "Allowance: ",0
+str_Bonus   DCB "Bonus: ",0
+str_Final   DCB "Final Pay: ",0
 
         END

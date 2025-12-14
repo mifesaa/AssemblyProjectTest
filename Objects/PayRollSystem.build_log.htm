@@ -21,13 +21,21 @@ Target DLL:      UL2CM3.DLL V1.164.16.0
 Dialog DLL:      TCM.DLL V1.56.6.0
  
 <h2>Project:</h2>
-E:\Academic 2-1\Assembly_FinalProject\Test2\PayRollSystem.uvprojx
+E:\Test2\PayRollSystem.uvprojx
 Project File Date:  12/14/2025
 
 <h2>Output:</h2>
 *** Using Compiler 'V6.24', folder: 'C:\Users\LENOVO\AppData\Local\Keil_v5\ARM\ARMCLANG\Bin'
 Build target 'Target_1'
-".\Objects\PayRollSystem.axf" - 0 Error(s), 0 Warning(s).
+"UARTpayslip.s", line 259: Warning: A1581W: Added 2 bytes of padding at address 0x14a
+  259 0000014c         AREA UART_STR, DATA, READONLY
+0 Errors, 1 Warning
+assembling UARTpayslip.s...
+linking...
+.\RTE\Device\ARMCM4\ARMCM4_ac6.sct(19): warning: L6314W: No section matches pattern *(.bss.noinit).
+Program Size: Code=2576 RO-data=1224 RW-data=120 ZI-data=3584  
+Finished: 0 information, 1 warning and 0 error messages.
+".\Objects\PayRollSystem.axf" - 0 Error(s), 1 Warning(s).
 
 <h2>Software Packages used:</h2>
 
@@ -54,9 +62,9 @@ Package Vendor: ARM
 
    * Component: ARM::Device:Startup&C Startup@2.2.0
       Source file:   Device/ARMCM4/Source/system_ARMCM4.c
-      Source file:   Device/ARMCM4/Source/startup_ARMCM4.c
       Include file:  Device/ARMCM4/Include/ARMCM4.h
-Build Time Elapsed:  00:00:00
+      Source file:   Device/ARMCM4/Source/startup_ARMCM4.c
+Build Time Elapsed:  00:00:01
 </pre>
 </body>
 </html>

@@ -32,7 +32,7 @@ att_emp4 DCB 1,1,1,1,1, 1,1,1,1,1, 1,1,1,1,1, 1,1,1,1,1, 0,0,0,0,0,0,0,0,0,0,0
 att_emp5 DCB 1,1,1,1,1, 1,1,1,1,1, 1,1,1,1,1, 1,1,1,1,1, 1,1,1,1,1, 1,0,0,0,0,0
 
 ;========================================================
-; CODE AREA (IMPORTANT — fixes your error)
+; CODE AREA (IMPORTANT   fixes your error)
 ;========================================================
         AREA    MODULE2_CODE, CODE, READONLY
         EXPORT  processAttendance
